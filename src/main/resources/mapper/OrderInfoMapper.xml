@@ -66,4 +66,24 @@
           AND o.deleted = 0
     </select>
 
+    <!--
+      超时未支付订单扫描（阶段 5 兜底关单）。
+
+      走 idx_status_create_time (status, create_time)：status 是等值条件、
+      create_time 是范围条件，正好符合复合索引「等值在前、范围在后」的最左前缀。
+      只 SELECT id：扫描要尽量轻，关单细节由 Service 逐单处理。
+
+      LIMIT 放在 SQL 里而不是查出来再截断：单批上限的作用是「不许一次拉起一万个事务」，
+      查回来再截断等于先付出全量扫描的代价。
+    -->
+    <select id="selectTimeoutOrderIds" resultType="java.lang.Long">
+        SELECT id
+        FROM order_info
+        WHERE deleted = 0
+          AND status = #{status}
+          AND create_time &lt; #{deadline}
+        ORDER BY create_time
+        LIMIT #{limit}
+    </select>
+
 </mapper>

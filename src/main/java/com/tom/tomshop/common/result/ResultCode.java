@@ -66,6 +66,16 @@ public enum ResultCode {
     /** 订单号生成失败（重试耗尽） */
     ORDER_NO_GENERATE_FAILED(4004, "订单号生成失败，请重试"),
 
+    // ==================== 6xxx 在线客服 ====================
+    /** 会话不存在或不属于当前用户 */
+    CHAT_CONVERSATION_NOT_FOUND(6001, "客服会话不存在"),
+    /** 会话已结束，只能查看历史，不能继续发送 */
+    CHAT_CONVERSATION_CLOSED(6002, "客服会话已结束"),
+    /** 会话已被其他客服接待 */
+    CHAT_CONVERSATION_TAKEN(6003, "该会话已由其他客服接待"),
+    /** 消息内容为空或超长 */
+    CHAT_CONTENT_INVALID(6004, "消息内容为空或过长"),
+
     /** 系统级异常兜底 */
     SYSTEM_ERROR(5000, "系统繁忙，请稍后重试");
 

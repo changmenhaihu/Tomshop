@@ -323,7 +323,8 @@ CREATE TABLE `order_info` (
     `pay_time`        DATETIME      NULL     COMMENT '支付时间',
     `delivery_time`   DATETIME      NULL     COMMENT '发货时间',
     `finish_time`     DATETIME      NULL     COMMENT '完成时间',
-    `cancel_time`     DATETIME      NULL     COMMENT '取消时间',
+    `cancel_time`     DATETIME      NULL     COMMENT '取消时间（用户主动取消）',
+    `close_time`      DATETIME      NULL     COMMENT '关闭时间（超时未支付由系统关闭）',
     `create_time`     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `update_time`     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     `deleted`         TINYINT       NOT NULL DEFAULT 0 COMMENT '逻辑删除：0未删 1已删',
@@ -334,7 +335,9 @@ CREATE TABLE `order_info` (
     KEY `idx_status` (`status`),
     -- 「我的订单」按用户 +（可选）状态过滤、下单时间倒序，见 migration/2026-10-24__add_query_indexes.sql
     KEY `idx_user_status_create` (`user_id`, `status`, `create_time`),
-    KEY `idx_user_create` (`user_id`, `create_time`)
+    KEY `idx_user_create` (`user_id`, `create_time`),
+    -- 超时关单扫描：status = 10 AND create_time < 截止时间，见 migration/2026-10-31__stage5_order_timeout_and_chat.sql
+    KEY `idx_status_create_time` (`status`, `create_time`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '订单主表';
 
 -- ----------------------------------------------------------------------------
@@ -363,13 +366,63 @@ CREATE TABLE `order_item` (
     KEY `idx_order_no` (`order_no`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '订单明细表';
 
+-- ----------------------------------------------------------------------------
+-- 15. 客服会话表
+--
+-- 会话与消息分表：会话行保存「谁在跟谁聊、最后一条消息、未读数」，
+-- 消息行只追加不更新。会话列表查询不扫消息表。
+-- ----------------------------------------------------------------------------
+DROP TABLE IF EXISTS `chat_conversation`;
+CREATE TABLE `chat_conversation` (
+    `id`                BIGINT       NOT NULL COMMENT '主键，雪花算法',
+    `user_id`           BIGINT       NOT NULL COMMENT '发起咨询的用户ID',
+    `agent_id`          BIGINT       NULL     COMMENT '最近一次接待的客服ID；未分配为 NULL',
+    `status`            TINYINT      NOT NULL DEFAULT 0 COMMENT '会话状态：0进行中 1已结束',
+    `last_message`      VARCHAR(500) NULL     COMMENT '最后一条消息摘要（超长截断）',
+    `last_message_time` DATETIME     NULL     COMMENT '最后一条消息时间',
+    `user_unread`       INT          NOT NULL DEFAULT 0 COMMENT '用户未读消息数',
+    `agent_unread`      INT          NOT NULL DEFAULT 0 COMMENT '客服未读消息数',
+    `create_time`       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `update_time`       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    `deleted`           TINYINT      NOT NULL DEFAULT 0 COMMENT '逻辑删除：0未删 1已删',
+    `version`           INT          NOT NULL DEFAULT 0 COMMENT '乐观锁版本号',
+    PRIMARY KEY (`id`),
+    KEY `idx_user_status` (`user_id`, `status`),
+    KEY `idx_status_update` (`status`, `update_time`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '客服会话表';
+
+-- ----------------------------------------------------------------------------
+-- 16. 客服消息表
+-- ----------------------------------------------------------------------------
+DROP TABLE IF EXISTS `chat_message`;
+CREATE TABLE `chat_message` (
+    `id`              BIGINT        NOT NULL COMMENT '主键，雪花算法',
+    `conversation_id` BIGINT        NOT NULL COMMENT '所属会话ID（chat_conversation.id）',
+    `sender_type`     TINYINT       NOT NULL COMMENT '发送方：1用户 2客服 3系统',
+    `sender_id`       BIGINT        NOT NULL DEFAULT 0 COMMENT '发送方用户/客服ID；系统消息为 0',
+    `content`         VARCHAR(2000) NOT NULL COMMENT '文本内容',
+    `content_type`    TINYINT       NOT NULL DEFAULT 1 COMMENT '内容类型：1文本（预留图片等）',
+    `client_msg_id`   VARCHAR(64)   NULL     COMMENT '客户端消息ID，用于幂等与 ACK 对账；可为空',
+    `read_flag`       TINYINT       NOT NULL DEFAULT 0 COMMENT '接收方是否已读：0未读 1已读',
+    `create_time`     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `update_time`     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    `deleted`         TINYINT       NOT NULL DEFAULT 0 COMMENT '逻辑删除：0未删 1已删',
+    `version`         INT           NOT NULL DEFAULT 0 COMMENT '乐观锁版本号',
+    PRIMARY KEY (`id`),
+    -- 同会话内 client_msg_id 唯一，保证客户端重发不产生重复消息；NULL 不参与唯一约束
+    UNIQUE KEY `uk_conversation_client` (`conversation_id`, `client_msg_id`),
+    KEY `idx_conversation_create` (`conversation_id`, `create_time`),
+    KEY `idx_conversation_id` (`conversation_id`, `id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '客服消息表';
+
 -- ============================================================================
--- 完成。共 14 张表：
+-- 完成。共 16 张表：
 --   用户与权限域（8）：sys_user / sys_role / sys_menu / sys_permission /
 --                     sys_user_role / sys_role_permission / sys_role_menu / user_address
 --   商品域（3）      ：product_category / product_spu / product_sku
 --   购物车域（1）    ：cart_item
 --   订单域（2）      ：order_info / order_item
+--   客服域（2）      ：chat_conversation / chat_message
 --
 -- 鉴权模型小结（阶段 3 接入 Shiro 时按此实现）：
 --   用户 --sys_user_role--> 角色 --sys_role_permission--> 权限点  → 决定「能不能调这个接口」

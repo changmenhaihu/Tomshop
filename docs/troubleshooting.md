@@ -58,6 +58,38 @@ knife4j 4.5.0 传递的 springdoc 2.3.0 面向 Spring Boot 3.2。已在 POM 中�
   在 `sa-token-redis-template` 中，经 `AutoConfiguration.imports` 装配。
 - 需要调整 DAO 时，继承 `SaTokenDaoForRedisTemplate` 并用 `@Primary` 抢占注入点即可。
 
+### 2.5 RocketMQ 的 `name-server` 不能写成空字符串（阶段 5）
+
+- **现象**：只引入 `rocketmq-spring-boot-starter` 后应用启动失败，消费者容器连一个空地址。
+- **根因**：写成 `rocketmq.name-server: ${ROCKETMQ_NAME_SERVER:}` 时，**空字符串也算「属性已配置」**，
+  `RocketMQAutoConfiguration` 不会跳过 Bean 创建，消费者容器拿着空地址去连。
+  只有「属性完全不存在」才会走「all rocketmq beans creation are skipped」这条分支。
+- **处理**：`application.yml` 里**不声明**该键，靠环境变量松散绑定
+  （`ROCKETMQ_NAME_SERVER=127.0.0.1:9876` → `rocketmq.name-server`）在需要时启用。
+  测试环境再显式设 `tomshop.mq.enabled=false`，不发延迟消息。
+
+### 2.6 Netty `WebSocketServerProtocolHandler` 匹配不上带查询串的 URI（阶段 5）
+
+- **现象**：客服 WebSocket 握手一直无响应，客户端等到超时（服务端没有任何异常日志）；
+  用非法令牌连接却能正常收到 401 —— 说明请求确实到达了鉴权处理器。
+- **根因**：`WebSocketServerProtocolHandler(String path, ...)` 默认 `checkStartsWith=false`，
+  比对的是**原始请求 URI**。握手请求是 `/ws/chat?token=<jwt>`，与配置的 `/ws/chat` 永不相等，
+  于是 Netty 既不握手也不报错，只是把请求继续往后传，最后无人应答。
+- **处理**：改用 `WebSocketServerProtocolConfig` 并开启 `checkStartsWith(true)` ——
+  前缀匹配后还要求下一个字符是 `/` 或 `?`，因此 `/ws/chatX` 不会误命中。
+- **排查技巧**：握手超时先看服务端有没有 `HandshakeComplete` 相关日志；
+  若鉴权日志出现、握手日志没有，基本就是路径匹配问题。
+
+### 2.7 Simple 模式下 Token-Session 是懒创建的（阶段 5）
+
+- **现象**：`StpUtil.getStpLogic().getTokenSessionByToken(token, false)` 在刚登录后返回 `null`，
+  拿它当「会话是否失效」的判据会把所有合法连接拒绝掉。
+- **根因**：`StpLogicJwtForSimple` 只把令牌签成 JWT，登录态仍由服务端维护；
+  Token-Session 只有被显式访问（`isCreate=true`）才创建。
+- **处理**：用 `StpUtil.getLoginIdByToken(token)` 判断 —— 它读的是 Redis 里的
+  `satoken:login:token:<token> → loginId` 映射，登出/踢下线时映射被删除，返回值立刻变为 `null`，
+  这正是「令牌是否仍然有效」的正解。
+
 ## 三、中间件
 
 ### 3.1 Redis 5 不支持 `KEEPTTL`，登录返回 5000
@@ -76,6 +108,15 @@ knife4j 4.5.0 传递的 springdoc 2.3.0 面向 Spring Boot 3.2。已在 POM 中�
   （Connector/J 8.x 会自动映射到 utf8mb4）；写 `utf8mb4` 会抛
   `Unsupported character encoding 'utf8mb4'`，进而 `CannotGetJdbcConnectionException`。
 - `utf8mb4` 是 mysql 客户端/服务器端的叫法，不是 JDBC 参数合法值。
+
+### 3.3 测试中 Netty 端口冲突
+
+- **现象**：跑全量测试时，第二个测试类的 Spring 上下文启动失败，报端口 8090 已被占用。
+- **根因**：`@AutoConfigureMockMvc` 与不带 MockMvc 的测试会创建**不同的** Spring 上下文，
+  每个上下文都会启动一个 `ChatServer`；`ChatServer` 监听 `ApplicationReadyEvent`，
+  不会随第一个上下文结束而释放端口。
+- **处理**：`src/test/resources/application.properties` 设 `tomshop.chat.port=0`（系统分配），
+  测试从 `ChatServer#getBoundPort()` 读真实端口。
 
 ## 四、数据
 

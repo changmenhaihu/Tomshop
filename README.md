@@ -2,9 +2,10 @@
 
 前后端分离 B2C 电商单体后端。
 
-> **当前进度：阶段 0、1、2、3 已完成。** 阶段详情见 [docs/](docs/README.md)，接口清单见 [docs/api.md](docs/api.md)。
+> **当前进度：阶段 0、1、2、3、4、5 已完成。** 阶段详情见 [docs/](docs/README.md)，接口清单见 [docs/api.md](docs/api.md)。
 
-技术栈：Spring Boot 3.3.5 + MyBatis-Plus 3.5.9 + MySQL 8 + Redis + Sa-Token（双 JWT）。
+技术栈：Spring Boot 3.3.5 + MyBatis-Plus 3.5.9 + MySQL 8 + Redis + Sa-Token（双 JWT）
++ Caffeine/Redisson（多级缓存）+ RocketMQ（延迟消息）+ Netty（在线客服）。
 按阶段增量交付，每个阶段结束时项目都能独立启动、独立验证。
 
 ---
@@ -19,7 +20,7 @@
 | 数据库 | MySQL + HikariCP | 8.x | 0 |
 | 缓存 | Redis（Lettuce）+ Caffeine + Redisson | 3.x / 3.1.8 / 3.34.1 | 0 / 4 / 4 |
 | 安全 | Sa-Token + 双 JWT + BCrypt | 1.46.0 | 3 |
-| 消息 | RocketMQ | 2.3.1 | 5 |
+| 消息 | RocketMQ（rocketmq-spring-boot-starter） | 2.3.3 | 5 |
 | 网络 | Netty | 4.1.x | 5 |
 | 文档 | Knife4j（OpenAPI 3） | 4.5.0 + springdoc 2.6.0 | 0 |
 | 代码工具 | Lombok / MapStruct / Commons / Jackson | — | 0 |
@@ -47,7 +48,7 @@
 
 ```bash
 MYSQL="C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe"
-# 建库 + 建表（14 张）
+# 建库 + 建表（16 张）
 "$MYSQL" -h 127.0.0.1 -u root -p --default-character-set=utf8mb4 < src/main/resources/db/schema.sql
 # 初始化数据（角色 / 菜单 / 权限 / 分类 / 示例商品 / 种子管理员）
 "$MYSQL" -h 127.0.0.1 -u root -p --default-character-set=utf8mb4 tomshop < src/main/resources/db/data.sql
@@ -64,7 +65,7 @@ MYSQL="C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe"
 export JAVA_HOME="G:/develop/jdk"
 
 mvn -q clean compile          # 编译
-mvn -q test                   # 测试（44 个用例，需 MySQL + Redis 可用）
+mvn -q test                   # 测试（64 个用例，需 MySQL + Redis 可用）
 mvn spring-boot:run           # 启动（dev 环境）
 ```
 
@@ -75,6 +76,7 @@ mvn spring-boot:run           # 启动（dev 环境）
 | `http://localhost:8080/api/v1/health` | 业务探活（应用信息 + MySQL/Redis 实时状态） |
 | `http://localhost:8080/actuator/health` | Actuator 标准探活，供容器探针使用 |
 | `http://localhost:8080/doc.html` | Knife4j 接口文档 |
+| `ws://localhost:8090/ws/chat?token=<accessToken>` | 在线客服 WebSocket（独立端口，可用 `CHAT_WS_PORT` 覆盖） |
 
 **登录账号（仅开发环境）**：`admin / admin123`，拥有全部菜单与权限点。
 
@@ -120,7 +122,10 @@ Tomshop/
     │   │   └── RedisCompatibleSaTokenDao
     │   ├── controller/   → service/ → mapper/
     │   │     认证 AuthController / 商品 SpuController / 分类 CategoryController
-    │   │     购物车 CartController / 订单 OrderController / 健康 HealthController
+    │   │     购物车 CartController / 订单 OrderController / 客服 ChatController / 健康 HealthController
+    │   ├── mq/           订单超时：Producer / Consumer / 兜底扫描 Scheduler / 延迟级别映射
+    │   ├── chat/         在线客服（Netty）：ChatServer、握手鉴权、WebSocket 处理器、连接注册表
+    │   ├── cache/        多级缓存（阶段 4）：MultiLevelCache、CacheKeys、缓存策略
     │   ├── dto/  vo/  convert/   MapStruct 转换器
     │   ├── exception/    BusinessException、GlobalExceptionHandler
     │   └── utils/        JsonUtils、PageUtils、OrderNoGenerator
@@ -129,7 +134,7 @@ Tomshop/
         ├── logback-spring.xml
         ├── mapper/     自定义 ResultMap XML
         └── db/
-            ├── schema.sql    建库 + 14 张表（全量重建，仅新环境用）
+            ├── schema.sql    建库 + 16 张表（全量重建，仅新环境用）
             ├── data.sql      初始化数据（全量重建，仅新环境用）
             └── migration/    增量迁移脚本（已有数据的库用这个）
 ```
@@ -169,9 +174,28 @@ Tomshop/
 | — | 重构：菜单 / 权限解耦 + `perm_id` 列名统一 | ✅ 已完成 | [phase-1-database.md](docs/phase-1-database.md#五阶段-1-后重构菜单与权限解耦2026-10-13) |
 | **2** | 核心业务模块（商品 / 购物车 / 订单） | ✅ 已完成 | [phase-2-business.md](docs/phase-2-business.md) |
 | **3** | 权限安全体系（Sa-Token + Redis + 双 JWT + 动态路由） | ✅ 已完成 | [phase-3-auth.md](docs/phase-3-auth.md) |
-| 4 | 多级缓存与性能优化 | ⏳ | — |
-| 5 | 并发、消息与在线客服 | ⏳ | — |
+| **4** | 多级缓存与性能优化 | ✅ 已完成 | [phase-4-cache.md](docs/phase-4-cache.md) |
+| **5** | 并发、消息与在线客服 | ✅ 已完成 | [phase-5-message-chat.md](docs/phase-5-message-chat.md) |
 | 6 | 效率提升、文档与收尾 | ⏳ | — |
+
+### 阶段 4 交付摘要
+
+- **多级缓存**：Caffeine(L1) → Redis(L2) → MySQL，覆盖分类树、分类父子映射、商品详情；
+- **三防**：空值缓存防穿透、Redisson 锁双击穿、TTL ±10% 抖动防雪崩；
+- **一致性**：事务提交后删除 + 500ms 延迟二次删除 + pub/sub 清理各实例 L1；
+- **索引**：6 条复合索引覆盖高频「过滤 + 排序」，EXPLAIN 验证无 filesort；
+- **测试**：`CacheIntegrationTest` 7 个用例；全项目 51 个用例通过。
+
+### 阶段 5 交付摘要
+
+- **支付**：`POST /orders/{id}/pay`，条件更新保证「支付与超时关单只有一方成功」，重复支付幂等；
+- **超时关单**：下单后 30 分钟的 RocketMQ 延迟消息（事务提交后发送）+ 每分钟兜底扫描，
+  两者共用同一个幂等关单方法（状态 10 → 60，库存只回补一次）；
+- **在线客服**：Netty WebSocket（独立端口 8090）与 REST 共用 `ChatService`；
+  握手前鉴权（401）、`client_msg_id` 幂等、会话认领、已读与未读数、断线重连拉历史；
+- **数据库**：`order_info.close_time` + 1 条索引，新增 `chat_conversation` / `chat_message`，
+  菜单「客服管理」与权限点 `chat:session:query` / `chat:session:handle`；
+- **测试**：`OrderLifecycleIntegrationTest` 8 个 + `ChatIntegrationTest` 5 个；全项目 64 个用例通过。
 
 ### 阶段 3 交付摘要
 
@@ -182,15 +206,21 @@ Tomshop/
 - **匿名边界**：仅放行商品 / 分类的 **GET**，同路径写操作仍需登录 + 权限；
 - **测试**：`AuthIntegrationTest` 15 个用例；全项目 44 个用例通过。
 
-### 技术风险（待验证）
+### 技术风险（已部分验证）
 
-- **RocketMQ × Spring Boot 3**（阶段 5）：`rocketmq-spring-boot-starter 2.3.1` 的自动装配仍基于
-  Spring Boot 2.x 的 `spring.factories` 机制，大概率需手工补 `AutoConfiguration.imports`。
-  若不可行，退化为直接用 `rocketmq-client 5.x` 手写配置类。
+- **RocketMQ × Spring Boot 3**：已实测 `rocketmq-spring-boot-starter 2.3.3`。
+  该版本 jar 同时包含 `spring.factories` 与 Boot 3 的 `AutoConfiguration.imports`，
+  在 Spring Boot 3.3.5 下自动装配可被识别；未配置 `rocketmq.name-server` 时
+  所有 RocketMQ Bean 跳过创建（启动日志有明确 warn），因此**引入依赖不会耦合中间件可用性**。
+- **延迟消息的可靠性**：延迟消息只当触发器，正确性由「数据库状态 + 条件更新 + 兜底扫描」保证；
+  本机没有 broker，因此阶段 5 的测试覆盖的是关单逻辑本身与扫描兜底，消息收发需在有 broker
+  的环境验证（`ROCKETMQ_NAME_SERVER=127.0.0.1:9876` 即可开启）。
+- **Netty 4.1.113**：离线仓库只有此版本，POM 用 `<netty.version>` 对齐；
+  客服服务端口独立（默认 8090），与业务 HTTP 互不影响。
 
 ---
 
-## 六、文档2
+## 六、文档导航
 
 | 文档 | 内容 |
 |---|---|
@@ -199,5 +229,7 @@ Tomshop/
 | [docs/phase-1-database.md](docs/phase-1-database.md) | 阶段 1：库表设计、实体层、CRUD 切片、迁移规范、菜单/权限解耦 |
 | [docs/phase-2-business.md](docs/phase-2-business.md) | 阶段 2：商品 / 购物车 / 订单、库存与 upsert、状态机 |
 | [docs/phase-3-auth.md](docs/phase-3-auth.md) | 阶段 3：Sa-Token、双 JWT、权限点、动态路由、鉴权测试 |
+| [docs/phase-4-cache.md](docs/phase-4-cache.md) | 阶段 4：多级缓存、三防、一致性、索引与 EXPLAIN |
+| [docs/phase-5-message-chat.md](docs/phase-5-message-chat.md) | 阶段 5：支付与超时关单、RocketMQ、Netty 在线客服 |
 | [docs/api.md](docs/api.md) | 接口总览 |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 跨阶段踩坑记录 |

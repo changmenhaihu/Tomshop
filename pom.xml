@@ -68,6 +68,13 @@
         <netty.version>4.1.113.Final</netty.version>
         <!-- redisson 3.31.0 的父 POM 声明 rxjava 3.1.9，本地只有 3.1.8；直接声明以覆盖传递版本 -->
         <rxjava.version>3.1.8</rxjava.version>
+        <!--
+          阶段 5：消息队列。2.3.3 相比 2.3.1 修复了若干消费端与序列化问题。
+          已实测：该版本的 jar 内含 Boot 3 的 AutoConfiguration.imports，
+          在 Boot 3.3.5 下自动装配可被识别；未配置 rocketmq.name-server 时
+          所有 RocketMQ Bean 跳过创建，不影响应用启动（见 README「技术风险」）。
+        -->
+        <rocketmq-spring-boot.version>2.3.3</rocketmq-spring-boot.version>
     </properties>
 
     <dependencies>
@@ -159,11 +166,27 @@
             <groupId>io.netty</groupId>
             <artifactId>netty-resolver-dns</artifactId>
         </dependency>
+        <!--
+          阶段 5：在线客服的 WebSocket 服务端。
+          netty-handler 已在上方引入（Redisson 需要），但 HttpServerCodec / WebSocket 协议处理器
+          在 netty-codec-http 里，Redisson 不会传递它，必须显式声明。
+        -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-codec-http</artifactId>
+        </dependency>
         <!-- redisson 的响应式 API 依赖 rxjava3；锁功能本身不用，但类加载期需要它在 classpath -->
         <dependency>
             <groupId>io.reactivex.rxjava3</groupId>
             <artifactId>rxjava</artifactId>
             <version>${rxjava.version}</version>
+        </dependency>
+
+        <!-- ==================== 消息：RocketMQ（阶段 5） ==================== -->
+        <dependency>
+            <groupId>org.apache.rocketmq</groupId>
+            <artifactId>rocketmq-spring-boot-starter</artifactId>
+            <version>${rocketmq-spring-boot.version}</version>
         </dependency>
 
         <!-- ==================== 安全：Sa-Token（阶段 3） ==================== -->

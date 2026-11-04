@@ -69,6 +69,9 @@ public class OrderInfo extends BaseEntity {
     /** 完成时间 */
     private LocalDateTime finishTime;
 
-    /** 取消时间 */
+    /** 取消时间（用户主动取消） */
     private LocalDateTime cancelTime;
+
+    /** 关闭时间（超时未支付由系统关闭） */
+    private LocalDateTime closeTime;
 }

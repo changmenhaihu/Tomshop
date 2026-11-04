@@ -5,6 +5,7 @@ import com.tom.tomshop.common.constant.CommonConstants;
 import com.tom.tomshop.common.context.UserContext;
 import com.tom.tomshop.common.result.PageResult;
 import com.tom.tomshop.common.result.Result;
+import com.tom.tomshop.dto.OrderPayDTO;
 import com.tom.tomshop.dto.OrderQueryDTO;
 import com.tom.tomshop.dto.OrderSubmitDTO;
 import com.tom.tomshop.service.OrderService;
@@ -75,6 +76,15 @@ public class OrderController {
     @GetMapping("/{id}")
     public Result<OrderDetailVO> detail(@PathVariable Long id) {
         return Result.success(orderService.detail(id, UserContext.requireUserId()));
+    }
+
+    @Operation(summary = "支付订单（模拟支付）",
+            description = "仅待支付可支付；重复支付幂等成功，已关闭/已取消返回 4002。"
+                    + "本项目不接真实支付渠道，调用即视为支付成功")
+    @PostMapping("/{id}/pay")
+    public Result<Void> pay(@PathVariable Long id, @Valid @RequestBody OrderPayDTO dto) {
+        orderService.pay(id, dto, UserContext.requireUserId());
+        return Result.success();
     }
 
     @Operation(summary = "取消订单",

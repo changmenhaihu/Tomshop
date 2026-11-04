@@ -30,7 +30,7 @@ public class RedisCompatibleSaTokenDao extends SaTokenDaoForRedisTemplate {
     @Override
     public void setStringAndKeepTTL(String key, String value) {
         Long expire = stringRedisTemplate.getExpire(key, TimeUnit.SECONDS);
-        if (expire != null && expire > 0) {
+        if (expire > 0) {
             stringRedisTemplate.opsForValue().set(key, value, expire, TimeUnit.SECONDS);
         } else {
             // 无 TTL 或键不存在：直接覆盖，不引入 TTL。会话本身由 Sa-Token 控制生命周期

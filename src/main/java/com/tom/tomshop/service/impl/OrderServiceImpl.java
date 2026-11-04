@@ -10,7 +10,9 @@ import com.tom.tomshop.common.enums.OrderSourceEnum;
 import com.tom.tomshop.common.enums.OrderStatusEnum;
 import com.tom.tomshop.common.result.PageResult;
 import com.tom.tomshop.common.result.ResultCode;
+import com.tom.tomshop.config.properties.TomShopProperties;
 import com.tom.tomshop.convert.OrderConverter;
+import com.tom.tomshop.dto.OrderPayDTO;
 import com.tom.tomshop.dto.OrderQueryDTO;
 import com.tom.tomshop.dto.OrderSubmitDTO;
 import com.tom.tomshop.entity.CartItem;
@@ -24,6 +26,7 @@ import com.tom.tomshop.mapper.OrderInfoMapper;
 import com.tom.tomshop.mapper.OrderItemMapper;
 import com.tom.tomshop.mapper.ProductSkuMapper;
 import com.tom.tomshop.mapper.UserAddressMapper;
+import com.tom.tomshop.mq.OrderTimeoutProducer;
 import com.tom.tomshop.service.CartService;
 import com.tom.tomshop.service.OrderService;
 import com.tom.tomshop.service.SpuService;
@@ -66,6 +69,8 @@ public class OrderServiceImpl implements OrderService {
     private final CartService cartService;
     private final SpuService spuService;
     private final OrderConverter orderConverter;
+    private final OrderTimeoutProducer orderTimeoutProducer;
+    private final TomShopProperties properties;
 
     /**
      * 下单时的一条待购明细。
@@ -115,6 +120,10 @@ public class OrderServiceImpl implements OrderService {
         if (source == OrderSourceEnum.CART) {
             cartService.clearSelected(userId);
         }
+
+        // 注册「事务提交后」的延迟消息。必须在事务内注册：这里才能拿到事务同步器，
+        // 而发送动作本身发生在 afterCommit，避免消费者读到未提交的订单
+        orderTimeoutProducer.scheduleTimeoutClose(order.getId(), order.getOrderNo());
 
         log.info("[下单成功] orderNo={}, userId={}, 来源={}, 明细={} 条, 应付={}",
                 order.getOrderNo(), userId, source.getDesc(), items.size(), payAmount);
@@ -276,6 +285,95 @@ public class OrderServiceImpl implements OrderService {
                     "订单状态已变更，请刷新后重试：" + order.getOrderNo());
         }
         log.info("[订单完成] orderNo={}, userId={}", order.getOrderNo(), userId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void pay(Long orderId, OrderPayDTO dto, Long userId) {
+        OrderInfo order = requireOwnedOrder(orderId, userId);
+        OrderStatusEnum status = OrderStatusEnum.of(order.getStatus());
+
+        // 已经是已支付：视为重复提交（网络超时重试、前端连点），直接返回成功。
+        // 报错反而会让用户在「钱已经付了」的情况下看到一个失败提示
+        if (status == OrderStatusEnum.PAID) {
+            log.info("[重复支付] 订单已是已支付，幂等返回 orderNo={}", order.getOrderNo());
+            return;
+        }
+        if (status != OrderStatusEnum.WAIT_PAY) {
+            // 已关闭的订单必须明确拒绝：超时关单之后又收到支付请求，说明用户在关单后
+            // 才点支付，此时不该再收款，也不该把订单重新激活（库存已经回补出去了）
+            throw new BusinessException(ResultCode.ORDER_STATUS_INVALID,
+                    "订单当前状态不可支付：" + descOf(order.getStatus()));
+        }
+
+        // 条件更新 10 -> 20：与超时关单（10 -> 60）竞争同一个状态位，
+        // 并发时只有一条能命中，另一条影响 0 行 —— 不会出现「既已支付又已关闭」
+        LambdaUpdateWrapper<OrderInfo> wrapper = new LambdaUpdateWrapper<OrderInfo>()
+                .eq(OrderInfo::getId, orderId)
+                .eq(OrderInfo::getUserId, userId)
+                .eq(OrderInfo::getStatus, OrderStatusEnum.WAIT_PAY.getCode())
+                .set(OrderInfo::getStatus, OrderStatusEnum.PAID.getCode())
+                .set(OrderInfo::getPayType, dto.getPayType())
+                .set(OrderInfo::getPayTime, LocalDateTime.now());
+        if (orderInfoMapper.update(null, wrapper) == 0) {
+            // 状态在「查」与「改」之间被别的请求改掉了：重新读一次，判断是不是刚被支付
+            OrderInfo latest = requireOwnedOrder(orderId, userId);
+            if (Objects.equals(latest.getStatus(), OrderStatusEnum.PAID.getCode())) {
+                log.info("[重复支付] 并发下已由另一请求完成支付 orderNo={}", order.getOrderNo());
+                return;
+            }
+            throw new BusinessException(ResultCode.ORDER_STATUS_INVALID,
+                    "订单状态已变更，请刷新后重试：" + order.getOrderNo());
+        }
+        log.info("[订单支付] orderNo={}, userId={}, payType={}",
+                order.getOrderNo(), userId, dto.getPayType());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean closeTimeoutOrder(Long orderId) {
+        OrderInfo order = orderInfoMapper.selectById(orderId);
+        if (order == null) {
+            // 消息可能来自「下单后又被物理删除」的历史数据，静默忽略
+            log.warn("[超时关单] 订单不存在，忽略 orderId={}", orderId);
+            return false;
+        }
+        if (!Objects.equals(order.getStatus(), OrderStatusEnum.WAIT_PAY.getCode())) {
+            // 已支付 / 已取消 / 已关闭：消息晚到或扫描与消息重复，都是正常情况
+            log.debug("[超时关单] 订单状态非待支付，跳过 orderNo={}, status={}",
+                    order.getOrderNo(), order.getStatus());
+            return false;
+        }
+
+        // 注意：这里不再判断「是否真的超过 timeout-minutes」——
+        // 判断由两个调用方各自负责（消息靠 broker 的延迟级别，扫描靠 SQL 的 create_time 条件）。
+        // 若在这里再判一次，延迟消息恰好卡在边界（create_time 与截止时间同一秒）时会被误判为未超时，
+        // 而扫描下次也扫不到它，订单就永远停在待支付
+        LambdaUpdateWrapper<OrderInfo> wrapper = new LambdaUpdateWrapper<OrderInfo>()
+                .eq(OrderInfo::getId, orderId)
+                .eq(OrderInfo::getStatus, OrderStatusEnum.WAIT_PAY.getCode())
+                .set(OrderInfo::getStatus, OrderStatusEnum.CLOSED.getCode())
+                .set(OrderInfo::getCloseTime, LocalDateTime.now());
+        if (orderInfoMapper.update(null, wrapper) == 0) {
+            // 与支付并发：对方已经先把状态从 10 改走，此时绝不能回补库存
+            log.info("[超时关单] 状态已被并发修改，跳过 orderNo={}", order.getOrderNo());
+            return false;
+        }
+
+        List<OrderItem> items = listItemsByOrderId(orderId);
+        for (OrderItem item : items) {
+            skuMapper.restoreStock(item.getSkuId(), item.getQuantity());
+        }
+        log.info("[超时关单] orderNo={}, 回补库存明细={} 条", order.getOrderNo(), items.size());
+        return true;
+    }
+
+    @Override
+    public List<Long> listTimeoutOrderIds() {
+        TomShopProperties.Mq mq = properties.getMq();
+        LocalDateTime deadline = LocalDateTime.now().minusMinutes(mq.getTimeoutMinutes());
+        return orderInfoMapper.selectTimeoutOrderIds(
+                OrderStatusEnum.WAIT_PAY.getCode(), deadline, mq.getFallbackScanBatchSize());
     }
 
     // ==================== 下单内部步骤 ====================
@@ -489,7 +587,8 @@ public class OrderServiceImpl implements OrderService {
         OrderStatusEnum status = OrderStatusEnum.of(vo.getStatus());
         vo.setStatusDesc(descOf(vo.getStatus()));
         // 状态无法识别时（理论上不会发生，除非数据库被手工改过），
-        // 三个标识一律置 false —— 拒绝操作比误放操作安全
+        // 四个标识一律置 false —— 拒绝操作比误放操作安全
+        vo.setCanPay(status == OrderStatusEnum.WAIT_PAY);
         vo.setCanCancel(status != null && status.canCancel());
         vo.setCanDeliver(status != null && status.canDeliver());
         vo.setCanFinish(status != null && status.canFinish());

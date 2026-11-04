@@ -79,9 +79,10 @@ class MenuPermissionSplitIntegrationTest {
         assertThat(perm.getModule()).isEqualTo("系统管理");
 
         // 拆分后 sys_permission 不再有 parent_id：整表查询结果的 parentId 语义已不存在，
-        // 这里用「扁平 = 任意两行的 id 不构成父子关系」间接验证 —— 全部 18 行都是叶子。
+        // 这里用「扁平 = 任意两行的 id 不构成父子关系」间接验证 —— 全部 20 行都是叶子。
+        // 18 个基础权限点 + 阶段 5 的 2 个客服权限点
         List<SysPermission> all = permissionMapper.selectList(null);
-        assertThat(all).hasSize(18);
+        assertThat(all).hasSize(20);
         assertThat(all).allSatisfy(p -> assertThat(p.getPerms()).isNotBlank());
     }
 
@@ -105,15 +106,15 @@ class MenuPermissionSplitIntegrationTest {
         // 链路一：角色 -> 菜单
         List<SysRoleMenu> roleMenus = roleMenuMapper.selectList(
                 Wrappers.<SysRoleMenu>lambdaQuery().eq(SysRoleMenu::getRoleId, ADMIN_ROLE_ID));
-        assertThat(roleMenus).hasSize(10);
+        assertThat(roleMenus).hasSize(12);
         assertThat(roleMenus).extracting(SysRoleMenu::getMenuId)
-                .containsExactlyInAnyOrder(1L, 11L, 12L, 13L, 14L, 2L, 21L, 22L, 3L, 31L);
+                .containsExactlyInAnyOrder(1L, 11L, 12L, 13L, 14L, 2L, 21L, 22L, 3L, 31L, 4L, 41L);
 
         // 链路二：角色 -> 权限
         List<SysRolePermission> rolePerms = rolePermissionMapper.selectList(
                 Wrappers.<SysRolePermission>lambdaQuery()
                         .eq(SysRolePermission::getRoleId, ADMIN_ROLE_ID));
-        assertThat(rolePerms).hasSize(18);
+        assertThat(rolePerms).hasSize(20);
 
         // 关键断言：两条链路的 ID 空间完全不重叠。
         // 拆分前菜单与权限共用一张表、共用一套 ID；现在若还有交集，
@@ -127,7 +128,7 @@ class MenuPermissionSplitIntegrationTest {
     void 菜单树_可由parentId组装出层级() {
         List<SysMenu> roots = menuMapper.selectList(
                 Wrappers.<SysMenu>lambdaQuery().eq(SysMenu::getParentId, 0L));
-        assertThat(roots).hasSize(3);
+        assertThat(roots).hasSize(4);
 
         List<SysMenu> children = menuMapper.selectList(
                 Wrappers.<SysMenu>lambdaQuery().eq(SysMenu::getParentId, 1L));

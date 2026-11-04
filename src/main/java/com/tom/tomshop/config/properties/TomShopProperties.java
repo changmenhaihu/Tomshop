@@ -36,6 +36,12 @@ public class TomShopProperties {
     /** 多级缓存配置，见 {@code application.yml} 的 {@code tomshop.cache} */
     private Cache cache = new Cache();
 
+    /** 消息队列配置，见 {@code application.yml} 的 {@code tomshop.mq} */
+    private Mq mq = new Mq();
+
+    /** 在线客服 WebSocket 配置，见 {@code application.yml} 的 {@code tomshop.chat} */
+    private Chat chat = new Chat();
+
     /**
      * 跨域配置。
      *
@@ -129,5 +135,82 @@ public class TomShopProperties {
 
         /** Redisson 不可用/Redis 报错后的熔断时长（毫秒），期间跳过 L2 */
         private long remoteRetryBackoffMillis = 5000L;
+    }
+
+    /**
+     * 消息队列配置（订单超时关单）。
+     *
+     * <p><b>与 broker 解耦是硬要求</b>：本地/测试环境没有 RocketMQ，应用必须照常启动、
+     * 照常下单。因此生产者用 {@code ObjectProvider<RocketMQTemplate>} 软依赖，
+     * 取不到就跳过发送；真正的兜底是 {@link #fallbackScanIntervalMs} 的定时扫描。
+     * 两条路径都走同一个「条件更新 10→60」的幂等关单逻辑，谁先到谁生效。
+     */
+    @Data
+    public static class Mq {
+
+        /** 是否尝试发送延迟消息。关闭后只靠兜底扫描关单（测试环境用） */
+        private boolean enabled = true;
+
+        /** 订单超时关闭的延迟消息主题 */
+        private String timeoutTopic = "tomshop-order-timeout";
+
+        /** 超时消息消费组。同名应用多实例部署时会分摊消息，不会重复消费 */
+        private String timeoutConsumerGroup = "tomshop-order-timeout-consumer";
+
+        /** 订单支付超时时间（分钟），从下单时刻起算 */
+        private int timeoutMinutes = 30;
+
+        /**
+         * RocketMQ 延迟级别（1-18）。{@code 0} 表示按 {@link #timeoutMinutes} 自动选取，
+         * 且只会选「不早于超时时间」的级别 —— 宁可晚关，不能早关。
+         */
+        private int delayLevel = 0;
+
+        /** 发送延迟消息的超时时间（毫秒）。发送失败只记日志，不影响下单事务 */
+        private long sendTimeoutMillis = 3000L;
+
+        /** 兜底扫描总开关。broker 不可用时靠它关单，生产环境不要关 */
+        private boolean fallbackScanEnabled = true;
+
+        /** 兜底扫描首次执行延迟（毫秒），避免启动瞬间与初始化抢资源 */
+        private long fallbackScanInitialDelayMs = 60000L;
+
+        /** 兜底扫描间隔（毫秒） */
+        private long fallbackScanIntervalMs = 60000L;
+
+        /** 单次扫描最多关闭的订单数，避免一次拉起过多事务 */
+        private int fallbackScanBatchSize = 100;
+    }
+
+    /**
+     * 在线客服 WebSocket 配置。
+     *
+     * <p><b>为什么用独立端口而不是挂在 8080 上</b>：Sa-Token 的登录校验是 Spring MVC 拦截器，
+     * 只对 Tomcat 的 HTTP 请求生效；WebSocket 握手若走同一个容器，鉴权就得在握手阶段
+     * 另写一套逻辑，两套规则很容易分叉。独立端口上由 Netty 统一处理握手、鉴权、心跳，
+     * 职责边界清晰。代价是部署时要多暴露一个端口。
+     *
+     * <p>{@code port=0} 表示由操作系统分配空闲端口（测试环境用，避免并行上下文抢同一端口）。
+     */
+    @Data
+    public static class Chat {
+
+        /** 总开关。关闭后不启动 Netty，REST 的历史查询照常可用 */
+        private boolean enabled = true;
+
+        /** WebSocket 监听端口；0 = 随机端口 */
+        private int port = 8090;
+
+        /** 握手路径，客户端连 {@code ws://host:{port}{path}?token=xxx} */
+        private String path = "/ws/chat";
+
+        /** 空闲多久（秒）未收发任何帧就断开，客户端需定期发 PING */
+        private int idleSeconds = 300;
+
+        /** 握手 HTTP 请求的最大字节数（含请求头），防止超大请求打爆内存 */
+        private int maxHttpContentLength = 8192;
+
+        /** 单条 WebSocket 文本帧的最大长度 */
+        private int maxFrameLength = 8192;
     }
 }

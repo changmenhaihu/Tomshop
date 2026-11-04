@@ -82,8 +82,11 @@ public class OrderDetailVO implements Serializable {
     @Schema(description = "完成时间")
     private LocalDateTime finishTime;
 
-    @Schema(description = "取消时间")
+    @Schema(description = "取消时间（用户主动取消）")
     private LocalDateTime cancelTime;
+
+    @Schema(description = "关闭时间（超时未支付由系统关闭）")
+    private LocalDateTime closeTime;
 
     @Schema(description = "下单时间")
     private LocalDateTime createTime;
@@ -98,6 +101,9 @@ public class OrderDetailVO implements Serializable {
     // 由服务端按 OrderStatusEnum 计算后下发。
     // 若交给前端自行判断（status == 10 才显示取消按钮），一旦状态机调整，
     // 就必须同步修改所有客户端，漏改一处就会出现「点了没反应」的按钮。
+
+    @Schema(description = "当前是否可支付", example = "true")
+    private Boolean canPay;
 
     @Schema(description = "当前是否可取消", example = "true")
     private Boolean canCancel;

@@ -35,6 +35,7 @@ public interface OrderConverter {
     @Mapping(target = "statusDesc", ignore = true)
     @Mapping(target = "totalQuantity", ignore = true)
     @Mapping(target = "items", ignore = true)
+    @Mapping(target = "canPay", ignore = true)
     @Mapping(target = "canCancel", ignore = true)
     @Mapping(target = "canDeliver", ignore = true)
     @Mapping(target = "canFinish", ignore = true)

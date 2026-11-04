@@ -171,6 +171,37 @@ tomshop:
     lock-wait-seconds: 2
     lock-lease-seconds: 10
     remote-retry-backoff-millis: 5000
+  # 消息队列：订单超时延迟消息 + 兜底扫描
+  # 注意：rocketmq.name-server 刻意不在此处声明。
+  #   * 未声明 = 未启用：所有 RocketMQ Bean 跳过创建，应用照常启动，关单靠兜底扫描；
+  #   * 启用时通过环境变量 ROCKETMQ_NAME_SERVER=127.0.0.1:9876 注入（Spring 松散绑定
+  #     会把它映射到 rocketmq.name-server），或自行在 application-{env}.yml 中声明。
+  #   写成 `name-server: ${ROCKETMQ_NAME_SERVER:}` 反而有害：空字符串同样会被判定为
+  #   「属性已配置」，消费者容器会去连一个空地址并启动失败。
+  mq:
+    enabled: true
+    timeout-topic: "tomshop-order-timeout"
+    timeout-consumer-group: "tomshop-order-timeout-consumer"
+    # 下单后 30 分钟未支付即关闭；延迟消息只到 2 小时，更长时由兜底扫描补齐
+    timeout-minutes: 30
+    # 0 = 按 timeout-minutes 自动选取「不早于该时长」的延迟级别
+    delay-level: 0
+    send-timeout-millis: 3000
+    fallback-scan-enabled: true
+    fallback-scan-initial-delay-ms: 60000
+    fallback-scan-interval-ms: 60000
+    fallback-scan-batch-size: 100
+  # 在线客服：Netty WebSocket 独立端口，与业务 HTTP（8080）隔离
+  # 客户端连接：ws://host:8090/ws/chat?token=<accessToken>
+  # （浏览器 WebSocket API 不能自定义请求头，因此令牌走查询参数；非浏览器客户端也可用 Authorization 头）
+  chat:
+    enabled: true
+    port: ${CHAT_WS_PORT:8090}
+    path: "/ws/chat"
+    # 空闲超时（秒）：期间没有任何收发就断开，客户端需按时发 PING
+    idle-seconds: 300
+    max-http-content-length: 8192
+    max-frame-length: 8192
   cors:
     # 生产环境（application-prod.yml）必须覆盖为真实域名白名单
     allowed-origins:

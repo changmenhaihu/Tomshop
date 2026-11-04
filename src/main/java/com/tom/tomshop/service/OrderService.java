@@ -1,10 +1,13 @@
 package com.tom.tomshop.service;
 
 import com.tom.tomshop.common.result.PageResult;
+import com.tom.tomshop.dto.OrderPayDTO;
 import com.tom.tomshop.dto.OrderQueryDTO;
 import com.tom.tomshop.dto.OrderSubmitDTO;
 import com.tom.tomshop.vo.OrderDetailVO;
 import com.tom.tomshop.vo.OrderPreviewVO;
+
+import java.util.List;
 
 /**
  * 订单服务。
@@ -75,4 +78,38 @@ public interface OrderService {
      * 确认收货。仅「已发货」可确认，确认后订单进入终态。
      */
     void finish(Long orderId, Long userId);
+
+    /**
+     * 支付订单（模拟支付）。仅「待支付」可支付。
+     *
+     * <p><b>重复支付是幂等的</b>：网络超时导致用户重试、前端连点两次，
+     * 第二次会看到订单已是「已支付」并直接返回成功，不会报错也不会重复扣款
+     * （本项目没有真实扣款，但状态机语义必须与真实支付一致）。
+     * 已关闭/已取消的订单则明确报错 —— 那笔钱是真的不该再收。
+     *
+     * @param orderId 订单 ID
+     * @param dto     支付方式
+     * @param userId  当前用户，只能支付自己的订单
+     * @throws com.tom.tomshop.exception.BusinessException 订单不存在、状态不允许
+     */
+    void pay(Long orderId, OrderPayDTO dto, Long userId);
+
+    /**
+     * 关闭超时未支付的订单（延迟消息与兜底扫描共用）。
+     *
+     * <p><b>幂等</b>：条件更新 {@code where id=? and status=待支付}，只有第一次生效；
+     * 已经支付的订单直接返回 {@code false}，绝不回滚库存 —— 库存只在那笔订单
+     * 真正从「待支付」变「已关闭」时回补一次。
+     *
+     * @param orderId 订单 ID
+     * @return 本次是否真的关闭了订单
+     */
+    boolean closeTimeoutOrder(Long orderId);
+
+    /**
+     * 查询一批已超时未支付的订单 ID（兜底扫描的候选集）。
+     *
+     * @return 订单 ID 列表，按创建时间升序；没有则返回空列表
+     */
+    List<Long> listTimeoutOrderIds();
 }

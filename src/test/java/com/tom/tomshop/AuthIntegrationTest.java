@@ -161,7 +161,10 @@ class AuthIntegrationTest {
         assertThat(data.path("username").asText()).isEqualTo(ADMIN_USERNAME);
         assertThat(data.path("password").isMissingNode()).isTrue();
         assertThat(toList(data.path("roles"))).containsExactly("ADMIN");
-        assertThat(toList(data.path("permissions"))).hasSize(18);
+        // 阶段 5 新增客服权限点 401/402，权限点总数 18 → 20
+        assertThat(toList(data.path("permissions")))
+                .hasSize(20)
+                .contains("chat:session:query", "chat:session:handle");
     }
 
     @Test
@@ -174,9 +177,10 @@ class AuthIntegrationTest {
 
         JsonNode roots = resp.body.path("data");
         assertThat(roots.isArray()).isTrue();
-        assertThat(roots).hasSize(3);
+        // 阶段 5 新增「客服管理」目录，顶层目录 3 → 4
+        assertThat(roots).hasSize(4);
         assertThat(roots.findValuesAsText("path"))
-                .contains("/system", "/product", "/order");
+                .contains("/system", "/product", "/order", "/chat");
 
         JsonNode system = findRoute(roots, "/system");
         assertThat(system.path("component").asText()).isEqualTo("Layout");
