@@ -50,13 +50,25 @@
 MYSQL="C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe"
 # 建库 + 建表（16 张）
 "$MYSQL" -h 127.0.0.1 -u root -p --default-character-set=utf8mb4 < src/main/resources/db/schema.sql
-# 初始化数据（角色 / 菜单 / 权限 / 分类 / 示例商品 / 种子管理员）
+# 初始化数据（角色 / 菜单 / 权限 / 分类 / 商品 / 演示用户与订单）
 "$MYSQL" -h 127.0.0.1 -u root -p --default-character-set=utf8mb4 tomshop < src/main/resources/db/data.sql
 ```
 
-> ⚠️ `schema.sql` / `data.sql` 以 `DROP TABLE` 开头，**只能用于全新环境**。
-> 已有数据的库一律走 `db/migration/` 增量脚本，详见
+本机没装 mysql 命令行客户端时，用同目录下的 Python 脚本导入（依赖 `pymysql`、`sqlparse`）：
+
+```bash
+python scripts/seed_data.py -p <MySQL密码>              # 真正落库
+python scripts/seed_data.py -p <MySQL密码> --check-only # 只校验语法，跑完回滚
+```
+
+导入成功会打印 `SPU 25 / SKU 48 / 用户 6 / 订单 13`。
+
+> ⚠️ `schema.sql` 以 `DROP TABLE` 开头，**只能用于全新环境**；已有数据的库走
+> `db/migration/` 增量脚本，详见
 > [phase-1-database.md](docs/phase-1-database.md#四迁移脚本规范)。
+>
+> `data.sql` 开头是按依赖顺序的 `DELETE`，**可以重复执行**（跑两遍数据不会翻倍），
+> 但它会清空商品、订单、购物车、客服这几张业务表 —— 只想补商品数据时，先备份再执行。
 
 ### 2.2 构建与启动
 
@@ -65,7 +77,7 @@ MYSQL="C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe"
 export JAVA_HOME="G:/develop/jdk"
 
 mvn -q clean compile          # 编译
-mvn -q test                   # 测试（64 个用例，需 MySQL + Redis 可用）
+mvn -q test                   # 测试（80 个用例，需 MySQL + Redis 可用）
 mvn spring-boot:run           # 启动（dev 环境）
 ```
 
@@ -78,7 +90,15 @@ mvn spring-boot:run           # 启动（dev 环境）
 | `http://localhost:8080/doc.html` | Knife4j 接口文档 |
 | `ws://localhost:8090/ws/chat?token=<accessToken>` | 在线客服 WebSocket（独立端口，可用 `CHAT_WS_PORT` 覆盖） |
 
-**登录账号（仅开发环境）**：`admin / admin123`，拥有全部菜单与权限点。
+**登录账号（仅开发环境）**：
+
+| 账号 | 密码 | 角色 / 预置数据 |
+|---|---|---|
+| `admin` | `admin123` | 超级管理员，拥有全部菜单与权限点 |
+| `lihao` | `123456` | 普通用户，2 个收货地址、4 条购物车、5 个不同状态的订单、1 条进行中客服会话 |
+| `chenyu` / `wangzhe` / `zhaomin` / `sunqi` | `123456` | 普通用户，为后台订单列表与客服队列提供样本 |
+
+> 上线前必须删除这些账号或改密。
 
 ```bash
 # 登录 → 拿令牌 → 访问受保护接口
@@ -87,6 +107,69 @@ curl -s -X POST http://localhost:8080/api/v1/auth/login \
   -d '{"username":"admin","password":"admin123"}'
 curl -s http://localhost:8080/api/v1/auth/me -H "Authorization: Bearer <accessToken>"
 ```
+
+### 2.3 RocketMQ（可选，用于订单超时延迟关单）
+
+不装也能跑：未配置 `rocketmq.name-server` 时所有 MQ Bean 不创建，30 分钟关单由
+`OrderTimeoutScheduler` 每分钟兜底扫描完成。要演示延迟消息，用 `deploy/` 里的 compose 起来：
+
+```bash
+cd deploy
+docker compose up -d          # NameServer 9876 / Broker 10911 / 控制台 8180
+docker logs -f tomshop-rmqbroker   # 等到 “boot success ... name server is rmqnamesrv:9876”
+```
+
+然后带两个环境变量启动后端：
+
+| 变量 | 值 | 作用 |
+|---|---|---|
+| `ROCKETMQ_NAME_SERVER` | `127.0.0.1:9876` | 启用生产者与消费者 |
+| `ROCKETMQ_PRODUCER_GROUP` | 默认 `tomshop-order-timeout-producer` | 不配也行，`application.yml` 有默认值 |
+
+```powershell
+$env:ROCKETMQ_NAME_SERVER="127.0.0.1:9876"
+mvn spring-boot:run
+```
+
+下单后日志会打印 `[超时消息] 发送成功 orderNo=…, delayLevel=15`（level 15 = 30 分钟），
+到点由 `ConsumeMessageThread_tomshop-order-timeout-consumer_1` 触发关单。
+想快速验证可以把 `TOMSHOP_MQ_TIMEOUT_MINUTES` 设成 `1`，一分钟就能看到订单变 `60 已关闭`。
+
+### 2.4 前端（Vue 3）
+
+前端工程两份等价来源：仓库内 `web/`（随仓库分发），或本地同级目录 `../tomshop-web`
+（脚本默认使用后者，若不存在会自动回退到 `web/`）。独立安装与启动：
+
+```bash
+cd web             # 或 ../tomshop-web
+npm install
+npm run dev        # http://localhost:5173，/api 与 /ws 已代理到后端
+```
+
+技术栈为 Vite 6 + Vue 3.5 + TypeScript + Element Plus + Pinia + Vue Router，
+覆盖商城端（商品 / 购物车 / 下单 / 订单 / 地址 / 在线客服）与管理端
+（商品 / 分类 / 订单 / 客服工作台 / 用户 / 角色 / 菜单 / 权限点）。
+菜单由后端 `/auth/routes` 驱动，按钮权限通过 `v-perm` 指令按权限点显隐。
+详见 [web/README.md](web/README.md)。
+
+### 2.5 一键启停脚本
+
+`start-dev.ps1` / `stop-dev.ps1` 按依赖顺序拉起后端与前端，每步都等到端口或健康检查
+通过才继续，进程号记在 `.dev-runtime.json`，日志落在 `logs\`。
+
+```powershell
+.\start-dev.ps1                  # 后端 8080 + 前端 5173
+.\start-dev.ps1 -WithMq          # 额外拉起 RocketMQ（9876 / 10911 / 8180）
+.\start-dev.ps1 -NoFrontend      # 只起后端
+.\start-dev.ps1 -MqTimeoutMinutes 1   # 配合 -WithMq，1 分钟超时关单便于演示
+
+.\stop-dev.ps1                   # 停后端 + 前端 + RocketMQ
+.\stop-dev.ps1 -KeepMq           # 保留 MQ 容器（下次启动更快）
+```
+
+脚本会自动探测 JDK 与 Maven（本机为 `G:\projects\develop\jdk`、
+`G:\projects\develop\apache-maven-3.9.16\bin\mvn.cmd`，找不到时再试 `JAVA_HOME` 与
+`mvn` 命令）；MySQL 与 Redis 视为常驻服务，只检查端口不启动。
 
 ---
 
@@ -134,8 +217,8 @@ Tomshop/
         ├── logback-spring.xml
         ├── mapper/     自定义 ResultMap XML
         └── db/
-            ├── schema.sql    建库 + 16 张表（全量重建，仅新环境用）
-            ├── data.sql      初始化数据（全量重建，仅新环境用）
+            ├── schema.sql    建库 + 16 张表（DROP TABLE 重建，仅新环境用）
+            ├── data.sql      种子数据：5 大类 11 子类 / 25 SPU 48 SKU / 6 用户 / 13 订单（DELETE 后可重复执行）
             └── migration/    增量迁移脚本（已有数据的库用这个）
 ```
 
@@ -176,6 +259,7 @@ Tomshop/
 | **3** | 权限安全体系（Sa-Token + Redis + 双 JWT + 动态路由） | ✅ 已完成 | [phase-3-auth.md](docs/phase-3-auth.md) |
 | **4** | 多级缓存与性能优化 | ✅ 已完成 | [phase-4-cache.md](docs/phase-4-cache.md) |
 | **5** | 并发、消息与在线客服 | ✅ 已完成 | [phase-5-message-chat.md](docs/phase-5-message-chat.md) |
+| — | 前后端分离：Vue 3 前端 + 地址 / 系统管理 / 管理端订单接口 | ✅ 已完成 | [tomshop-web/README.md](../tomshop-web/README.md) |
 | 6 | 效率提升、文档与收尾 | ⏳ | — |
 
 ### 阶段 4 交付摘要
@@ -195,7 +279,7 @@ Tomshop/
   握手前鉴权（401）、`client_msg_id` 幂等、会话认领、已读与未读数、断线重连拉历史；
 - **数据库**：`order_info.close_time` + 1 条索引，新增 `chat_conversation` / `chat_message`，
   菜单「客服管理」与权限点 `chat:session:query` / `chat:session:handle`；
-- **测试**：`OrderLifecycleIntegrationTest` 8 个 + `ChatIntegrationTest` 5 个；全项目 64 个用例通过。
+- **测试**：`OrderLifecycleIntegrationTest` 8 个 + `ChatIntegrationTest` 5 个；全项目 80 个用例通过。
 
 ### 阶段 3 交付摘要
 
