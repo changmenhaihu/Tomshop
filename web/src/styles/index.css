@@ -1,0 +1,411 @@
+/* ==========================================================================
+   TomShop 前台设计令牌
+   —— 取自实物图册的暖灰纸面、深墨绿与铁锈红，
+      不走高饱和渐变和圆角药丸那一套，尽量贴近真实商城的克制感。
+   ========================================================================== */
+
+:root {
+  --tn-ink: #1a1c20;
+  --tn-ink-2: #55595f;
+  --tn-ink-3: #8d9198;
+  --tn-line: #e5e2dc;
+  --tn-line-soft: #efece7;
+  --tn-bg: #f6f5f2;
+  --tn-paper: #fffdfa;
+  --tn-accent: #c8391f;
+  --tn-accent-dark: #a32d17;
+  --tn-brand: #16332b;
+  --tn-brand-soft: #eef2ef;
+  --tn-gold: #a8894f;
+  --tn-radius: 4px;
+
+  /* 旧变量保留，后台页面与历史样式仍在引用 */
+  --brand: #16332b;
+  --brand-dark: #0d211c;
+  --price: #c8391f;
+  --page-bg: #f6f5f2;
+  --text-main: #1a1c20;
+  --text-secondary: #8d9198;
+
+  /* Element Plus 主色改为铁锈红，圆角收窄 */
+  --el-color-primary: #c8391f;
+  --el-color-primary-light-3: #d97460;
+  --el-color-primary-light-5: #e49c8f;
+  --el-color-primary-light-7: #efc4bc;
+  --el-color-primary-light-8: #f4d7d2;
+  --el-color-primary-light-9: #f9ebe9;
+  --el-color-primary-dark-2: #a32d17;
+  --el-border-radius-base: 4px;
+  --el-border-radius-small: 3px;
+  --el-font-size-base: 14px;
+  --el-text-color-primary: #1a1c20;
+  --el-text-color-regular: #55595f;
+  --el-border-color: #e5e2dc;
+  --el-border-color-light: #efece7;
+  --el-border-color-lighter: #f2f0ec;
+  --el-fill-color-light: #f7f6f3;
+  --el-box-shadow-light: 0 2px 10px rgba(26, 28, 32, 0.06);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Hiragino Sans GB', 'Microsoft YaHei',
+    system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  color: var(--tn-ink);
+  background: var(--tn-bg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+button {
+  font-family: inherit;
+}
+
+/* ---------- 布局 ---------- */
+
+.tn-wrap {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
+.page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 22px 16px 56px;
+}
+
+.page-title {
+  margin: 0 0 16px;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+
+.flex-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.text-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--tn-ink-3);
+}
+
+/* ---------- 价格 ---------- */
+
+.price {
+  color: var(--tn-accent);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.price::before {
+  content: '¥';
+  font-size: 0.72em;
+  margin-right: 1px;
+}
+
+.price-lg {
+  font-size: 26px;
+  letter-spacing: -0.4px;
+}
+
+/* ---------- 区块 ---------- */
+
+.tn-section {
+  margin-top: 34px;
+}
+
+.tn-section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--tn-line);
+}
+
+.tn-section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+}
+
+.tn-section-title small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--tn-ink-3);
+  letter-spacing: 0;
+}
+
+.tn-more {
+  font-size: 12px;
+  color: var(--tn-ink-3);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  transition: color 0.15s;
+}
+
+.tn-more:hover {
+  color: var(--tn-accent);
+}
+
+.tn-card {
+  background: #fff;
+  border: 1px solid var(--tn-line);
+  border-radius: var(--tn-radius);
+}
+
+/* ---------- 通用小标签 ---------- */
+
+.tn-tag {
+  display: inline-block;
+  padding: 0 5px;
+  height: 18px;
+  line-height: 18px;
+  font-size: 11px;
+  border-radius: 2px;
+  border: 1px solid currentColor;
+  color: var(--tn-accent);
+}
+
+.tn-tag--neutral {
+  color: var(--tn-ink-2);
+  border-color: var(--tn-line);
+}
+
+.tn-tag--solid {
+  border: 0;
+  color: #fff;
+  background: var(--tn-accent);
+}
+
+/* ---------- 工具栏 ---------- */
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.form-tip {
+  font-size: 12px;
+  color: var(--tn-ink-3);
+  line-height: 1.6;
+}
+
+.card-hover {
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.card-hover:hover {
+  border-color: #d9d5cd;
+  box-shadow: 0 6px 18px rgba(26, 28, 32, 0.07);
+}
+
+/* ---------- Element Plus 细节收口 ---------- */
+
+.el-button {
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.el-button--primary {
+  --el-button-bg-color: var(--tn-accent);
+  --el-button-border-color: var(--tn-accent);
+  --el-button-hover-bg-color: var(--tn-accent-dark);
+  --el-button-hover-border-color: var(--tn-accent-dark);
+  --el-button-active-bg-color: var(--tn-accent-dark);
+}
+
+.el-card {
+  border: 1px solid var(--tn-line);
+  border-radius: var(--tn-radius);
+  box-shadow: none;
+}
+
+.el-card__body {
+  padding: 20px;
+}
+
+.el-table th.el-table__cell {
+  background: #faf9f6;
+  font-weight: 500;
+}
+
+.el-tabs__item {
+  font-size: 14px;
+}
+
+.el-tabs__nav-wrap::after {
+  height: 1px;
+  background: var(--tn-line);
+}
+
+.el-input__wrapper,
+.el-textarea__inner {
+  box-shadow: 0 0 0 1px var(--tn-line) inset;
+  border-radius: 3px;
+}
+
+.el-input__wrapper.is-focus {
+  box-shadow: 0 0 0 1px var(--tn-ink) inset;
+}
+
+.el-pagination.is-background .el-pager li {
+  border-radius: 3px;
+  background: #fff;
+  border: 1px solid var(--tn-line);
+}
+
+.el-pagination.is-background .el-pager li.is-active {
+  background: var(--tn-ink);
+  border-color: var(--tn-ink);
+}
+
+.el-dialog {
+  border-radius: 6px;
+}
+
+/* ---------- 客服聊天 ---------- */
+
+.chat-box {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.chat-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  background: #f7f6f3;
+}
+
+.chat-bubble {
+  max-width: 70%;
+  margin-bottom: 14px;
+  padding: 9px 13px;
+  border-radius: 4px;
+  line-height: 1.6;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.chat-bubble.mine {
+  margin-left: auto;
+  background: var(--tn-brand);
+  color: #fff;
+}
+
+.chat-bubble.other {
+  background: #fff;
+  border: 1px solid var(--tn-line);
+}
+
+.chat-bubble.system {
+  margin: 8px auto;
+  background: transparent;
+  color: var(--tn-ink-3);
+  font-size: 12px;
+  text-align: center;
+}
+
+.chat-time {
+  font-size: 11px;
+  color: #b3b7bd;
+  margin-top: 4px;
+}
+
+.chat-input {
+  border-top: 1px solid var(--tn-line);
+  padding: 12px;
+  background: #fff;
+}
+
+/* 商品详情富文本 */
+.pd-html {
+  line-height: 1.9;
+  color: var(--tn-ink-2);
+  font-size: 14px;
+}
+
+.pd-html h3 {
+  margin: 26px 0 10px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--tn-ink);
+}
+
+.pd-html h3:first-child {
+  margin-top: 0;
+}
+
+.pd-html p {
+  margin: 0 0 10px;
+}
+
+.pd-html ul {
+  margin: 0 0 12px;
+  padding-left: 18px;
+}
+
+.pd-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 6px 0 16px;
+  font-size: 13px;
+}
+
+.pd-table th,
+.pd-table td {
+  border: 1px solid var(--tn-line);
+  padding: 9px 12px;
+  text-align: left;
+}
+
+.pd-table th {
+  width: 132px;
+  background: #faf9f6;
+  color: var(--tn-ink-2);
+  font-weight: 400;
+}
