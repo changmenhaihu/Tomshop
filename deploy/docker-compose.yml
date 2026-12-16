@@ -1,0 +1,58 @@
+# ============================================================================
+# TomShop 本地中间件（只包含 MySQL / Redis 之外的 RocketMQ）
+#
+# 为什么只起 RocketMQ：
+#   MySQL 8.0（3306）与 Redis（6379）通常已经在宿主机上跑着、且库已初始化，
+#   再起容器会撞端口。RocketMQ 是唯一“装起来麻烦、又只用于延迟关单”的组件，
+#   放进容器最划算。
+#
+# 用法：
+#   cd deploy && docker compose up -d
+#   docker compose logs -f rmqbroker      # 看 Broker 是否 register success
+#   docker compose down                   # 停掉（数据在匿名卷里，不影响业务库）
+#
+# 启用后端 MQ：
+#   PowerShell:  $env:ROCKETMQ_NAME_SERVER="127.0.0.1:9876"
+#   bash:        export ROCKETMQ_NAME_SERVER=127.0.0.1:9876
+# 不设置该变量时应用照常启动，关单由 OrderTimeoutScheduler 兜底扫描完成。
+#
+# 控制台：http://localhost:8180 （Topic / 消费组 / 消息轨迹）
+# ============================================================================
+
+services:
+  rmqnamesrv:
+    image: apache/rocketmq:5.3.1
+    container_name: tomshop-rmqnamesrv
+    command: sh mqnamesrv
+    ports:
+      - "9876:9876"
+    environment:
+      JAVA_OPT_EXT: "-Xms256m -Xmx256m -Xmn128m"
+    restart: unless-stopped
+
+  rmqbroker:
+    image: apache/rocketmq:5.3.1
+    container_name: tomshop-rmqbroker
+    command: sh mqbroker -c /home/rocketmq/conf/broker.conf
+    depends_on:
+      - rmqnamesrv
+    ports:
+      - "10909:10909"
+      - "10911:10911"
+    environment:
+      JAVA_OPT_EXT: "-Xms512m -Xmx512m -Xmn256m"
+    volumes:
+      - ./broker.conf:/home/rocketmq/conf/broker.conf:ro
+    restart: unless-stopped
+
+  rmqdashboard:
+    image: apacherocketmq/rocketmq-dashboard:latest
+    container_name: tomshop-rmqdashboard
+    depends_on:
+      - rmqnamesrv
+    ports:
+      # 新版 dashboard 镜像的 Tomcat 默认监听 8082（不是 8080），映射错了会打不开
+      - "8180:8082"
+    environment:
+      JAVA_OPTS: "-Drocketmq.namesrv.addr=rmqnamesrv:9876 -Dcom.rocketmq.sendMessageWithVIPChannel=false"
+    restart: unless-stopped

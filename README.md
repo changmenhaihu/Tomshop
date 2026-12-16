@@ -154,22 +154,33 @@ npm run dev        # http://localhost:5173，/api 与 /ws 已代理到后端
 
 ### 2.5 一键启停脚本
 
-`start-dev.ps1` / `stop-dev.ps1` 按依赖顺序拉起后端与前端，每步都等到端口或健康检查
-通过才继续，进程号记在 `.dev-runtime.json`，日志落在 `logs\`。
+`start-dev.bat` / `stop-dev.bat`（双击即可，也可在 cmd 里带参数运行）按依赖顺序拉起
+后端与前端，每一步都等到端口或健康检查通过才继续，日志落在 `logs\`。
 
-```powershell
-.\start-dev.ps1                  # 后端 8080 + 前端 5173
-.\start-dev.ps1 -WithMq          # 额外拉起 RocketMQ（9876 / 10911 / 8180）
-.\start-dev.ps1 -NoFrontend      # 只起后端
-.\start-dev.ps1 -MqTimeoutMinutes 1   # 配合 -WithMq，1 分钟超时关单便于演示
+```bat
+start-dev.bat                       :: 后端 8080 + 前端 5173
+start-dev.bat -WithMq               :: 额外拉起 RocketMQ（9876 / 10911 / 8180）
+start-dev.bat -NoFrontend           :: 只起后端
+start-dev.bat -WithMq -MqTimeoutMinutes 1   :: 1 分钟超时关单，便于演示
 
-.\stop-dev.ps1                   # 停后端 + 前端 + RocketMQ
-.\stop-dev.ps1 -KeepMq           # 保留 MQ 容器（下次启动更快）
+stop-dev.bat                        :: 停后端 + 前端 + RocketMQ
+stop-dev.bat -KeepMq                :: 保留 MQ 容器（下次启动更快）
 ```
 
 脚本会自动探测 JDK 与 Maven（本机为 `G:\projects\develop\jdk`、
 `G:\projects\develop\apache-maven-3.9.16\bin\mvn.cmd`，找不到时再试 `JAVA_HOME` 与
 `mvn` 命令）；MySQL 与 Redis 视为常驻服务，只检查端口不启动。
+
+几个它替你做掉的判断：
+
+- **8090 被占**：客服 WebSocket 绑不上时 Spring Boot 会直接退出，脚本先探测一次；
+  被占（例如 Clash 系代理的 8090 混合端口）就以 `TOMSHOP_CHAT_ENABLED=false` 启动，
+  商城功能不受影响，只有在线客服不可用，并在结尾明确提示。
+- **后端起不来**：健康检查与进程存活双判，进程退出会立刻报错并指向日志，不会干等 4 分钟。
+- **Docker 没开**：`-WithMq` 会先 `docker info` 探引擎，未启动时直接给结论。
+
+> 改这两个 `.bat` 时请保持 **CRLF 换行 + UTF-8 无 BOM**。只有 LF 换行的批处理会被
+> cmd 解析错位，表现为莫名其妙的 `'xxx' is not recognized`。
 
 ---
 
